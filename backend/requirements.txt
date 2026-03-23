@@ -1,0 +1,33 @@
+# Django核心
+Django==4.2.*
+djangorestframework==3.14.*
+djangorestframework-simplejwt==5.3.*
+django-cors-headers==4.3.*
+
+# Celery异步任务
+celery==5.3.*
+django-celery-beat==2.5.*
+redis==5.0.*
+
+# Django Channels WebSocket
+channels==4.0.*
+channels-redis==4.2.*
+
+# MySQL驱动
+PyMySQL==1.1.*
+
+# 工具库
+python-dotenv==1.0.*
+Pillow==10.1.*
+
+# Excel导出
+openpyxl==3.1.*
+
+# 过滤器
+django-filter==23.3.*
+
+# SAP对接（需要单独安装，依赖SAP NW RFC SDK）
+# pyrfc==3.3.*
+
+# 开发工具
+ipython==8.18.*
