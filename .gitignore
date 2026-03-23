@@ -1,4 +1,4 @@
-# Python
+# ===== Python =====
 __pycache__/
 *.py[cod]
 *$py.class
@@ -6,33 +6,51 @@ __pycache__/
 .Python
 venv/
 env/
+ENV/
 *.egg-info/
 *.egg
+dist/
+build/
+*.whl
 
-# Django
+# ===== Django =====
 *.log
+*.pot
 db.sqlite3
 db.sqlite3-journal
 staticfiles/
 media/
 
-# Environment
-.env
-.env.local
+# ===== Celery =====
+celerybeat-schedule
+celerybeat.pid
 
-# Node
+# ===== Environment =====
+.env
+.env.*
+!.env.example
+
+# ===== Node / Frontend =====
 node_modules/
 dist/
+.cache/
+*.local
 
-# IDE
+# ===== IDE =====
 .vscode/
 .idea/
 *.swp
 *.swo
+*~
+.project
+.classpath
+.settings/
 
-# OS
+# ===== OS =====
 .DS_Store
 Thumbs.db
+desktop.ini
+._*
 
-# Project specific
+# ===== Project specific =====
 backend/db.sqlite3
