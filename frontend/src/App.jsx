@@ -16,6 +16,7 @@ import RoleManagement from './pages/System/RoleManagement'
 import SystemConfig from './pages/System/SystemConfig'
 import TaskManagement from './pages/System/TaskManagement'
 import OperationLogs from './pages/System/OperationLogs'
+import SyncManager from './pages/System/SyncManager'
 
 function App() {
   return (
@@ -63,6 +64,7 @@ function App() {
           <Route path="config" element={<SystemConfig />} />
           <Route path="tasks" element={<TaskManagement />} />
           <Route path="logs" element={<OperationLogs />} />
+          <Route path="sync" element={<SyncManager />} />
         </Route>
       </Route>
     </Routes>

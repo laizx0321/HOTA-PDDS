@@ -18,7 +18,8 @@ class ReportWorkFilter(django_filters.FilterSet):
     order_no = django_filters.CharFilter(field_name='order_no', lookup_expr='icontains')
 
     class Meta:
-        model = None  # 将在具体使用时指定
+        from apps.report_work.models import ReportWork
+        model = ReportWork
         fields = ['start_date', 'end_date', 'workshop', 'line_code', 'product_code', 'order_no']
 
 

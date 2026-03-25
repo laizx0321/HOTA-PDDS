@@ -29,6 +29,17 @@ export const reportWorkApi = {
   export: (params) => request.get('/report-work/export/', { params, responseType: 'blob' }),
 }
 
+// 数据同步接口
+export const syncApi = {
+  syncReportWork: (params) => request.post('/sync/report-work/', params),
+  syncEquipment: (params) => request.post('/sync/equipment/', params),
+  syncInventory: () => request.post('/sync/inventory/'),
+  getStatus: (params) => request.get('/sync/status/', { params }),
+  getLogs: (params) => request.get('/sync/logs/', { params }),
+  getConfig: () => request.get('/sync/config/'),
+  updateConfig: (data) => request.put('/sync/config/', data),
+}
+
 // 设备接口
 export const equipmentApi = {
   getList: (params) => request.get('/equipment/', { params }),

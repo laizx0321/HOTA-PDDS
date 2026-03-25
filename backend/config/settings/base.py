@@ -6,6 +6,10 @@
 
 import os
 from pathlib import Path
+from dotenv import load_dotenv
+
+# 加载.env文件
+load_dotenv()
 
 # Build paths inside the project like this: BASE_DIR / 'subdir'.
 BASE_DIR = Path(__file__).resolve().parent.parent.parent
@@ -34,6 +38,7 @@ INSTALLED_APPS = [
     'apps.equipment',
     'apps.inventory',
     'apps.analysis',
+    'apps.sync',
     'apps.system',
 ]
 
@@ -165,3 +170,10 @@ CORS_ALLOWED_ORIGINS = [
     'http://127.0.0.1:8000',
     'http://127.0.0.1:3000',
 ]
+
+# SAP配置
+SAP_CLIENT_TYPE = os.environ.get('SAP_CLIENT_TYPE', 'mock')  # 'mock' | 'rfc'
+SAP_HOST = os.environ.get('SAP_HOST', '')
+SAP_CLIENT = os.environ.get('SAP_CLIENT', '100')
+SAP_USER = os.environ.get('SAP_USER', '')
+SAP_PASSWORD = os.environ.get('SAP_PASSWORD', '')

@@ -137,6 +137,27 @@ class SystemConfig(models.Model):
     def __str__(self):
         return self.config_key
 
+    @classmethod
+    def get_value(cls, key, default=None):
+        """获取配置值"""
+        try:
+            return cls.objects.get(config_key=key).config_value
+        except cls.DoesNotExist:
+            return default
+
+    @classmethod
+    def set_value(cls, key, value, description=None, updated_by=None):
+        """设置配置值"""
+        obj, created = cls.objects.update_or_create(
+            config_key=key,
+            defaults={
+                'config_value': str(value),
+                'description': description,
+                'updated_by': updated_by,
+            }
+        )
+        return obj
+
 
 class ScheduledTask(models.Model):
     """

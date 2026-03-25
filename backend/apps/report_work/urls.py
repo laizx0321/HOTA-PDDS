@@ -2,8 +2,13 @@
 报工模块路由
 """
 
-from django.urls import path
+from django.urls import path, include
+from rest_framework.routers import DefaultRouter
+from .views import ReportWorkViewSet
+
+router = DefaultRouter()
+router.register('', ReportWorkViewSet, basename='report-work')
 
 urlpatterns = [
-    # 报工接口将在后续添加
+    path('', include(router.urls)),
 ]
