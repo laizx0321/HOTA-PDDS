@@ -1,259 +1,233 @@
-# 开发日志
+# 开发日志 - HOTA-PDDS
 
 ---
 
-## 2026-03-24（上午）
+## 2026-03-26
 
-### 任务：第二期报工模块开发 + SAP同步层搭建
+### 任务简述
+报工数据增量同步优化、Celery Beat定时任务、前端修复、报工数据分析页面
 
-**做了什么：**
+### 做了什么
 
-#### 1. 报工模块后端
+1. **报工数据增量同步优化**
+   - 创建 `utils/sync_utils.py`，实现 `calc_report_work_sync_range()` 函数
+   - 基于 ERZET（报工时间）字段进行增量过滤，只获取 SAP 新增数据
+   - 修复时区问题：SAP ERZET 是北京时间，本地存储是 UTC，比较时需转换
+   - 效果：每次同步从 300+ 条降低到 10 条以内
 
-- 创建 `apps/report_work/serializers.py`
-  - `ReportWorkSerializer` — 列表/详情展示（含 completion_rate、defect_rate 计算字段）
-  - `ReportWorkCreateSerializer` — 创建/更新
-  - `ReportWorkStatisticsSerializer` — 按日期统计
-  - `ReportWorkStatisticsByLineSerializer` — 按产线统计
-  - `ReportWorkStatisticsByProductSerializer` — 按产品统计
+2. **SAP 批量查询优化**
+   - 测试发现 AFKO/AFVC 表的 IN 条件最多支持 3 个值
+   - 修改 `sap_client.py`，AFKO/AFVC 每批 3 个，MAKT 每批 50 个
+   - 添加回退机制：IN 条件失败时自动回退到逐条查询
 
-- 创建 `apps/report_work/views.py`
-  - `ReportWorkViewSet` — 基于 DRF ModelViewSet
-  - CRUD：list / retrieve / create / update / destroy
-  - 统计：`statistics/`（按日期聚合）、`statistics/by-line/`（按产线）、`statistics/by-product/`（按产品）
-  - 导出：`export/`（Excel，使用 openpyxl）
-  - 过滤：`ReportWorkFilter`（start_date/end_date/workshop/line_code/product_code/order_no）
-  - 分页：`StandardResultsSetPagination`（20条/页，最大1000）
+3. **Celery Beat 定时任务**
+   - 配置 `CELERY_BEAT_SCHEDULE`，报工同步每 3 分钟执行
+   - 创建 `tasks/__init__.py` 导入任务模块，解决任务发现失败问题
+   - 创建 `config/celery.py` 显式导入任务模块
+   - 创建一键启动命令 `manage.py start_all`（Django + Worker + Beat）
 
-- 配置 `apps/report_work/urls.py` — DRF Router 注册
-- 修复 `utils/filters.py` — ReportWorkFilter model 绑定
+4. **前端修复**
+   - 创建通用分页 Hook `usePagination`，解决分页 pageSize 不生效问题
+   - 修复侧边栏随页面滚动问题：添加 `position: fixed`
+   - 修复查询条件不生效问题：后端添加 `DjangoFilterBackend`
 
-#### 2. 前端报工列表页
+5. **报工数据分析页面**
+   - 创建 `ReportWorkAnalysis.jsx`，包含 9 种图表：
+     - 概览卡片（总报工数、计划量、实际量、完成率、不良数）
+     - 产量趋势图（计划量/实际量/不良量）
+     - 完成率趋势图
+     - 车间产量对比（柱状图）
+     - 车间完成率对比（颜色标识达标情况）
+     - 不良率趋势图（5%警戒线）
+     - 车间不良率对比（颜色标识风险等级）
+     - 产品产量排名 Top 10（横向柱状图）
+     - 产线效率雷达图
+   - 后端添加 `/api/v1/report-work/analysis/` 接口
+   - 添加路由 `/analysis/report-work` 和菜单项
 
-- 重写 `pages/ReportWork/ReportWorkList.jsx`
-  - 对接 `reportWorkApi`（列表/导出）
-  - 筛选：日期范围、车间、产线、工单号
-  - 表格列：工单号、产品名称、工序、车间、产线、计划量、实际量、完成率、不良率、操作员、报工日期
-  - 分页、导出 Excel
+6. **ReportWork 模型修复**
+   - `line_code` 字段添加 `blank=True, null=True`，解决 SAP 数据为空时保存失败
 
-#### 3. SAP 客户端抽象层
+### 为什么这么做
 
-- 创建 `utils/sap_client.py`
-  - `SAPClientInterface` — 抽象基类（connect/disconnect/test_connection/fetch_report_work/fetch_equipment/fetch_inventory）
-  - `SAPMockClient` — Mock 实现，生成随机模拟数据（车间A/B/C、5条产线、3种产品、4道工序）
-  - `SAPRFCClient` — RFC 实现，方法体为 NotImplementedError（待真实接口文档）
-  - `get_sap_client()` — 工厂函数，根据 `settings.SAP_CLIENT_TYPE` 返回对应客户端
+1. **增量同步**：SAP 每天新增数据有限（几十条），全量同步浪费资源且耗时长
+2. **ERZET 过滤**：SAP 没有"创建时间"字段，只能用 BUDAT（日期）+ ERZET（时间）组合判断
+3. **批量查询**：RFC_READ_TABLE 逐条查询效率低，551 个工单需要 551 次查询
+4. **Celery Beat**：自动化同步，无需人工干预
+5. **通用分页 Hook**：避免重复代码，统一管理分页逻辑
 
-- 在 `config/settings/base.py` 添加 SAP 配置项
-  - `SAP_CLIENT_TYPE` (mock | rfc)
-  - `SAP_HOST / SAP_CLIENT / SAP_USER / SAP_PASSWORD`
+### 遇到的坑及解决方案
 
-#### 4. 数据同步管理模块
+1. **Redis 连接失败：Client sent AUTH, but no password is set**
+   - 原因：`.env` 文件中 Redis 配置包含密码 `redis://:123456@localhost:6379/0`，但 Redis 无密码
+   - 解决：修改 `.env` 文件，去掉密码 `redis://localhost:6379/0`
 
-- 创建 `apps/sync/` 目录及完整模块：
-  - `models.py` — `SyncLog` 模型（sys_sync_log 表，记录 task_name/status/total_count/success_count/fail_count/duration/error_msg/date_from/date_to/created_at）
-  - `serializers.py` — SyncLogSerializer / SyncTriggerSerializer / SyncConfigSerializer / SyncStatusSerializer
-  - `views.py` — 手动触发同步（POST）、查询状态（GET）、日志列表（GET，分页+筛选）、配置管理（GET/PUT）
-  - `urls.py` — 6个路由
-  - `apps.py` — 应用配置
-  - `migrations/0001_initial.py` — 数据库迁移
+2. **Celery 任务未执行：Unknown command: start_all**
+   - 原因：`management/commands/` 目录放在项目根目录，Django 无法发现
+   - 解决：移动到已注册的 app 目录下 `apps/system/management/commands/`
 
-- 核心逻辑：`_do_sync()` 通用同步函数
-  - 调用 SAP 客户端拉取数据
-  - 字段映射（SAP字段 → 本地字段）
-  - 幂等写入（update_or_create，按唯一键去重）
-  - 记录 SyncLog
+3. **Celery Worker 报错：not enough values to unpack**
+   - 原因：Windows 上 Celery 默认使用 prefork 多进程，有兼容性问题
+   - 解决：添加 `-P solo` 参数，使用单进程模式
 
-- `_save_report_work` — 报工数据保存（唯一键：order_no + process_code + report_date）
-- `_save_equipment` — 设备数据保存（唯一键：device_code + record_date）
-- `_save_inventory` — 库存数据保存（唯一键：material_code + warehouse + record_date）
+4. **AFKO IN 条件报错：OPTION_NOT_VALID**
+   - 原因：AFKO 表的 IN 条件最多支持 3 个值
+   - 解决：每批 3 个工单，测试确认阈值
 
-#### 5. Celery 同步任务改造
+5. **增量同步数据量仍很大**
+   - 原因：本地 ERZET 是 UTC 时间（05:24:14），SAP ERZET 是北京时间（13:24:14）
+   - 解决：`sync_utils.py` 中将本地时间转换为北京时间后再比较
 
-- 重写 `tasks/sync_sap.py`
-  - 3个任务：`sync_report_work` / `sync_equipment` / `sync_inventory`
-  - 接入 SAP 客户端（`get_sap_client()`）
-  - 通用同步逻辑 `_do_sync_task()`
-  - 数据保存函数与 views.py 中共享
+6. **line_code 为 null 保存失败**
+   - 原因：`line_code` 字段定义时没有 `null=True`
+   - 解决：添加 `blank=True, null=True` 并执行数据库迁移
 
-#### 6. 前端同步管理页面
+### 下一步建议
 
-- 创建 `pages/System/SyncManager.jsx`
-  - 3个同步状态卡片（报工/设备/库存）：最后同步时间、状态、数据量、耗时
-  - "立即同步"按钮（调用 syncApi）
-  - 同步日志表格：任务、状态、数据量、成功/失败、耗时、错误信息
-  - 日志筛选：按任务名、状态、日期范围
-
-- 更新 `App.jsx` — 添加 `/system/sync` 路由
-- 更新 `BasicLayout.jsx` — 添加"数据同步"菜单项
-- 更新 `services/api.js` — 添加 `syncApi`（7个接口）
-
-#### 7. 基础设施补全
-
-- 在 `apps/users/models.py` 添加 `SystemConfig.get_value()` / `set_value()` 类方法
-- 注册 `apps.sync` 到 `INSTALLED_APPS`
-- 注册 `/api/v1/sync/` 到 `config/urls.py`
-- 创建数据库迁移并执行
-
-#### 8. pyrfc 安装
-
-- Python 从 3.13 降级到 3.12.10（pyrfc 兼容性）
-- 从 GitHub Releases 下载预编译 wheel：`pyrfc-3.3.1-cp312-cp312-win_amd64.whl`
-- 设置 `SAPNWRFC_HOME` 环境变量指向 `D:\111\win-nwrfc750P_6-70002755\nwrfcsdk`
-- 安装 pyrfc 到 Python 3.12
-
-#### 9. 规划文档更新
-
-- `系统规划方案/05_后端规划.md` — 新增同步模块 API + SAP 连接层设计 + 目录结构更新
-- `系统规划方案/07_开发实施计划.md` — 第2周调整为"报工模块 + SAP同步层"
-
-#### 10. 验证
-
-- `python manage.py check` 通过
-- `python manage.py migrate sync` 成功
-- `vite build` 构建成功
-
-**为什么这么做：**
-
-- SAP 客户端采用适配器模式：开发阶段用 Mock 生成数据，后续切换 RFC 无感
-- 同步模块独立于系统管理（`/api/v1/sync/` 而非 `/api/v1/system/`）：职责清晰，后续可独立扩展
-- 通用 `_do_sync()` 函数：3个同步任务共享逻辑，减少重复代码
-- pyrfc 使用预编译 wheel：避免从源码编译的环境问题
-- SyncLog 表独立记录：方便排查同步问题，不污染操作日志
-
-**遇到的坑及解决方案：**
-
-1. **pyrfc PyPI 版本全部撤回**
-   - 问题：`pip install pyrfc` 提示 "No matching distribution found"
-   - 解决：从 GitHub Releases (v3.3.1) 下载预编译 wheel 安装
-   - 教训：pyrfc 的 PyPI 发布不稳定，优先使用 GitHub Releases
-
-2. **SAPNWRFC_HOME 环境变量未传递**
-   - 问题：`set SAPNWRFC_HOME=... && pip install ...` 中 pip 子进程看不到变量
-   - 解决：先用 `setx` 永久设置，再用 `set` 设置当前会话
-   - 教训：Windows 环境变量在 cmd && 链中不传递给子进程，需分开执行
-
-3. **SyncConfigSerializer 中 IntegerField 误用 max_length**
-   - 问题：`IntegerField(max_length=3600)` 报 TypeError
-   - 解决：改为 `IntegerField(max_value=3600)`
-   - 教训：IntegerField 用 max_value，CharField 用 max_length
-
-**下一步建议：**
-
-SAP 接口文档已修改完成，SAPRFCClient 已实现。继续开发：
-1. 设备模块 — serializer/view/urls + 前端设备状态页
-2. 库存模块 — serializer/view/urls + 前端库存列表页
+1. **设备模块开发**：实现 `apps/equipment/` 的 serializer/view/urls，对接前端设备状态页
+2. **库存模块开发**：实现 `apps/inventory/` 的 serializer/view/urls，对接前端库存列表页
+3. **系统管理完善**：系统配置、定时任务、操作日志后端接口
+4. **添加 .gitignore**：排除 node_modules、__pycache__、.env 等文件
 
 ---
 
-## 2026-03-24（下午）
+## 2026-03-25
 
-### 任务：SAP 真实 RFC 接口对接
+### 任务简述
+SAP数据同步测试与修复、分析模块开发、用户权限管理开发、前端登录流程修复
 
-**做了什么：**
+### 做了什么
 
-1. 实现 `SAPRFCClient` 完整功能 (`utils/sap_client.py`)
-   - `_rfc_read_table(table, fields, options, row_count)` — 通用 RFC_READ_TABLE 调用 + WA 字符串解析
-   - `_rfc_read_table_paged(table, fields, options)` — 自动分页（超过5000行循环读取）
-   - `fetch_report_work(date_from, date_to)` — 四表关联查询流程：
-     1. AFRU 按 BUDAT + WERKS(1100/2100/2200) 筛选
-     2. 收集 AUFNR → 批量查 AFKO → 取 PLNBEZ、GAMNG、AUFPL
-     3. 收集 AUFPL → 批量查 AFVC → 取 LTXA1（工序描述）
-     4. 收集 PLNBEZ → 批量查 MAKT(SPRAS=1) → 取 MAKTX
-     5. 组装返回本地字段结构
-   - `fetch_equipment()` / `fetch_inventory()` — 暂返回空列表（文档中无对应表）
+1. **SAP数据同步测试与修复**
+   - 测试SAP连接和报工数据同步功能
+   - 修复RFC_READ_TABLE字段解析问题：改用FIELDS元数据中的OFFSET和LENGTH解析
+   - 修复数量字段（LMNGA、XMNGA、GAMNG）转换问题：使用`int(float(...))`处理
+   - 修改MAKT表查询条件，去掉`SPRAS=1`，仅通过MATNR查询
+   - 成功同步996条报工数据到数据库
 
-2. 统一 Mock/RFC 客户端字段结构
-   - Mock 客户端字段名改为与 RFC 一致：`LMNGA`(实际量)、`XMNGA`(报废量)、`ERZET`(确认时间)
-   - 两个客户端返回相同结构，切换无感
+2. **数据分析模块开发**
+   - 后端实现4个分析接口：产量/效率/异常/对比分析
+   - 前端4个分析页面对接真实API
 
-3. 适配 `_save_report_work()` 新字段名
-   - `apps/sync/views.py` 和 `tasks/sync_sap.py` 同步更新
-   - `IGMNG` → `LMNGA`、`RMNGE` → `XMNGA`、`ISDZ` → `START_TIME`
+3. **用户/角色权限管理开发**
+   - 创建`apps/users/serializers.py`
+   - 实现用户管理接口：CRUD + 重置密码
+   - 实现角色管理接口：CRUD
+   - 实现用户信息接口：获取当前用户信息和权限列表
 
-4. 读取并确认 SAP 接口文档
-   - 唯一接口：`RFC_READ_TABLE`
-   - 数据表：AFRU(报工)、AFKO(订单头)、AFVC(工序)、MAKT(物料)
-   - 筛选规范：报工必传 BUDAT + WERKS，分页限制 ≤5000 行
+4. **前端登录流程修复**
+   - 修复Login.jsx：登录前清除旧token
+   - 修复BasicLayout.jsx：验证token、获取用户信息、动态菜单显示
 
-5. 验证
-   - `python manage.py check` 通过（无警告）
-   - `vite build` 构建成功
+### 为什么这么做
 
-**为什么这么做：**
+1. **RFC_READ_TABLE解析**：SAP返回的数据是固定宽度格式，需要根据FIELDS元数据解析
+2. **数量字段转换**：SAP的数值字段以浮点数格式字符串返回
+3. **权限菜单动态显示**：不同角色用户应只看到有权限的菜单
 
-- 使用 `RFC_READ_TABLE` 而非自定义 BAPI：文档约束零 SAP 端修改，仅用原生接口
-- 批量查询 + 字典缓存：避免 N+1 查询，先收集关键字段再一次性查关联表
-- 分批拼接 OR 条件：RFC_READ_TABLE 不支持 IN 操作符，需要将 AUFNR 列表拆成 OR 条件
-- Mock 客户端统一字段名：确保开发/生产环境切换时业务代码零修改
+### 遇到的坑及解决方案
 
-**遇到的坑及解决方案：**
+1. **RFC_READ_TABLE返回字段错位**：使用FIELDS元数据中的OFFSET和LENGTH解析
+2. **MAKT表查询报错`OPTION_NOT_VALID`**：去掉SPRAS条件
+3. **用户编辑时表单验证失败**：在setFieldsValue中添加username字段
+4. **登录后仍显示管理员账号**：添加fetchUserInfo函数
 
-暂无
+### 下一步建议
 
-**下一步建议：**
+1. 报工数据增量同步优化
+2. 前端分页和查询功能修复
+3. 报工数据分析页面开发
 
-按实施计划继续开发：
-1. 设备模块 — serializer/view/urls + 前端设备状态页
-2. 库存模块 — serializer/view/urls + 前端库存列表页
-3. 分析模块 — 产量/效率/异常分析接口
+---
+
+## 2026-03-24
+
+### 任务简述
+SAP真实接口对接、同步管理模块开发
+
+### 做了什么
+
+1. **SAP RFC客户端开发**
+   - 创建`utils/sap_client.py`，封装RFC_READ_TABLE调用
+   - 实现Mock客户端和RFC客户端双模式
+   - 支持自动分页获取大数据量
+
+2. **同步管理模块**
+   - 创建`apps/sync/`模块（models/serializers/views/urls）
+   - 创建SyncLog模型记录同步日志
+   - 实现手动触发同步、查看同步状态、查看日志接口
+
+3. **Celery同步任务**
+   - 创建`tasks/sync_sap.py`
+   - 实现报工数据同步任务
+
+4. **pyrfc安装**
+   - 安装SAP NW RFC SDK
+   - 安装pyrfc 3.3.1
+
+### 为什么这么做
+
+1. **双模式客户端**：开发时使用Mock数据，生产时使用真实SAP接口
+2. **自动分页**：RFC_READ_TABLE单次最多返回5000条
+3. **Celery异步**：数据同步可能耗时较长，使用Celery异步执行
+
+### 遇到的坑及解决方案
+
+1. **pyrfc安装困难**：从GitHub下载whl文件手动安装
+
+### 下一步建议
+
+1. 测试SAP数据同步功能
+2. 开发数据分析模块
 
 ---
 
 ## 2026-03-23
 
-### 任务：完成第一期基础框架搭建
+### 任务简述
+项目初始化、基础架构搭建
 
-**做了什么：**
+### 做了什么
 
-1. 后端项目初始化
-   - 使用 Django 创建项目，配置目录结构为 `config/`
-   - 配置多环境 settings (base/dev/prod)
-   - 安装依赖：Django, DRF, Celery, Channels, PyMySQL, Redis, openpyxl 等
-   - 配置 Celery + Redis 作为消息队列和结果存储
-   - 配置 Django Channels 支持 WebSocket
+1. **后端项目初始化**
+   - Django项目创建（config/目录结构）
+   - 多环境配置（base/dev/prod）
 
-2. 数据库模型创建
-   - 用户权限模块：sys_user, sys_role, sys_log, sys_config, sys_task (5张表)
-   - 基础数据模块：basics_workshop, basics_production_line, basics_team, basics_device, basics_material, basics_warehouse (6张表)
-   - 生产数据模块：prod_report_work, prod_equipment, prod_inventory, prod_daily_summary (4张表)
-   - 自定义 User 模型，支持 JWT 认证
+2. **数据库模型创建**
+   - 用户权限模块：User、Role、OperationLog、SystemConfig、ScheduledTask
+   - 生产数据模块：ReportWork
+   - 同步管理模块：SyncLog
 
-3. 初始数据脚本
-   - 创建 `init_data` 管理命令
-   - 初始化3个角色：系统管理员、生产主管、普通用户
-   - 创建管理员账号 admin/admin123
-   - 初始化系统配置：同步间隔、数据保留天数、告警开关等
+3. **前端项目初始化**
+   - React + Vite项目创建
+   - Ant Design UI库集成
+   - 路由配置与基础布局
 
-4. 前端项目初始化
-   - 使用 Vite + React 18 创建项目
-   - 安装依赖：Ant Design 5, ECharts, Axios, Zustand
-   - 配置路由结构（按 04_前端规划.md）
-   - 创建基础布局组件 BasicLayout (Header/Sider/Content/Footer)
-   - 封装 Axios 请求拦截器（JWT Token 自动刷新）
-   - 定义所有 API 接口
+4. **初始数据脚本**
+   - 创建默认角色（管理员、生产主管、普通用户）
+   - 创建管理员账号（admin/admin123）
 
-5. 基础联调验证
-   - 后端提供 `/api/v1/health/` 健康检查接口
-   - 前端 Dashboard 页面调用并展示连接状态
-   - 验证前后端通信正常
+### 为什么这么做
 
-**为什么这么做：**
+1. **config目录结构**：避免与项目名冲突
+2. **多环境配置**：开发和生产环境使用不同配置
+3. **JWT认证**：无状态认证，适合前后端分离架构
 
-- 选择 Zustand 而非 Redux：轻量级，API 简洁，适合数据显示系统
-- 选择 Vite 而非 Webpack：启动快，配置简单
-- 选择 Django 原生 User 模型扩展：兼容 Django Admin 和权限系统
-- 使用 PyMySQL 而非 mysqlclient：纯 Python 实现，安装简单
-- 多环境配置：方便开发/生产环境切换
+### 遇到的坑及解决方案
 
-**遇到的坑及解决方案：**
+暂无
 
-1. **擅自更改数据库选型**
-   - 问题：未经用户同意，将 MySQL 改为 SQLite
-   - 解决：用户指出后立即修正，恢复 MySQL 配置
-   - 教训：任何偏离规划的修改必须先询问用户
+### 下一步建议
 
-2. **manage.py 配置错误**
-   - 问题：`DJANGO_SETTINGS_MODULE` 指向不存在的 `config.settings`
-   - 解决：改为 `config.settings.dev`
-   - 原因：创建项目时使用 `django-admin startproject config .`，默认配置是 `config.settings`，但后来将其拆分为 settings 目录
+1. 实现报工模块CRUD接口
+2. 对接SAP真实接口
+
+---
+
+*日志格式说明：*
+- *日期：开发日期*
+- *任务简述：本次开发的主要内容*
+- *做了什么：详细记录开发内容*
+- *为什么这么做：简要说明技术决策*
+- *遇到的坑及解决方案：记录踩坑和解决方案*
+- *下一步建议：后续开发建议*

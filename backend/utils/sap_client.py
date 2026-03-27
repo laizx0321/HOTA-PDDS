@@ -408,13 +408,14 @@ class SAPRFCClient(SAPClientInterface):
         return all_rows
 
     # --------------------------------------------------------- fetch_report_work
-    def fetch_report_work(self, date_from: str = None, date_to: str = None) -> list:
+    def fetch_report_work(self, date_from: str = None, date_to: str = None, latest_erzet: str = None) -> list:
         """
         获取报工数据：AFRU → AFKO → AFVC → MAKT 四表关联
 
         Args:
             date_from: 起始日期 YYYY-MM-DD
             date_to: 结束日期 YYYY-MM-DD
+            latest_erzet: 最新报工时间 HHMMSS，用于过滤已同步数据
 
         Returns:
             本地字段结构的报工数据列表
@@ -429,59 +430,113 @@ class SAPRFCClient(SAPClientInterface):
         sap_date_to = date_to.replace('-', '')
 
         # 2. 查询 AFRU（报工确认表）- 逐个工厂查询后合并
-        # 注意：RFC_READ_TABLE 的日期筛选可能有问题，改为只用 WERKS 筛选
-        # 注意：MEINS字段在AFRU表中可能不存在，已移除
+        # SAP端日期过滤：使用AND写法（RFC_READ_TABLE对AFRU表不支持多行日期条件）
         afru_fields = ['AUFNR', 'BUDAT', 'WERKS', 'LMNGA', 'VORNR', 'ERZET', 'XMNGA', 'AUFPL']
         afru_rows = []
         
         for werks in self.FACTORIES:
-            afru_options = [f"WERKS = '{werks}'"]
+            # 注意：AFRU表的日期条件必须用AND写法，不能分开写
+            afru_options = [f"WERKS = '{werks}' AND BUDAT >= '{sap_date_from}' AND BUDAT <= '{sap_date_to}'"]
             rows = self._rfc_read_table_paged('AFRU', afru_fields, afru_options)
-            # 在 Python 中过滤日期
-            for row in rows:
-                budat = row.get('BUDAT', '')
-                if sap_date_from <= budat <= sap_date_to:
-                    afru_rows.append(row)
-            logger.info(f'[RFC] AFRU 工厂 {werks}: 获取 {len(rows)} 条，日期过滤后 {len([r for r in rows if sap_date_from <= r.get("BUDAT", "") <= sap_date_to])} 条')
+            afru_rows.extend(rows)
+            logger.info(f'[RFC] AFRU 工厂 {werks}: 获取 {len(rows)} 条')
 
         if not afru_rows:
             logger.info('[RFC] AFRU 无数据')
             return []
 
+        # 2.1 过滤已同步的数据（基于 ERZET 时间）
+        if latest_erzet and sap_date_from == sap_date_to:
+            # 同一天内，只获取时间大于 latest_erzet 的数据
+            original_count = len(afru_rows)
+            afru_rows = [row for row in afru_rows if row.get('ERZET', '') > latest_erzet]
+            filtered_count = original_count - len(afru_rows)
+            if filtered_count > 0:
+                logger.info(f'[RFC] 过滤已同步数据: {filtered_count} 条 (ERZET <= {latest_erzet})')
+        elif latest_erzet and sap_date_from < sap_date_to:
+            # 跨天查询：过滤起始日期中时间 <= latest_erzet 的数据
+            original_count = len(afru_rows)
+            afru_rows = [
+                row for row in afru_rows
+                if row.get('BUDAT', '') != sap_date_from or row.get('ERZET', '') > latest_erzet
+            ]
+            filtered_count = original_count - len(afru_rows)
+            if filtered_count > 0:
+                logger.info(f'[RFC] 过滤起始日期已同步数据: {filtered_count} 条')
+
         # 3. 收集需要关联的 AUFNR（去重）
         aufnr_set = set(row['AUFNR'] for row in afru_rows if row.get('AUFNR'))
+        logger.info(f'[RFC] 需要查询 {len(aufnr_set)} 个工单信息')
 
-        # 4. 批量查询 AFKO（订单头）- 逐个订单号查询
+        # 4. 批量查询 AFKO（订单头）- 使用 IN 条件批量查询，每批最多 3 个
         afko_map = {}  # AUFNR → {PLNBEZ, GAMNG, AUFPL}
         if aufnr_set:
             aufnr_list = list(aufnr_set)
             afko_fields = ['AUFNR', 'PLNBEZ', 'GAMNG', 'AUFPL']
 
-            for aufnr in aufnr_list:
-                afko_options = [f"AUFNR = '{aufnr}'"]
-                afko_rows = self._rfc_read_table('AFKO', afko_fields, afko_options)
-                for row in afko_rows:
-                    afko_map[row['AUFNR']] = row
+            # 分批使用 IN 条件查询，每批 3 个（AFKO 表限制）
+            batch_size = 3
+            for i in range(0, len(aufnr_list), batch_size):
+                batch = aufnr_list[i:i+batch_size]
+                in_values = ", ".join([f"'{a}'" for a in batch])
+                afko_options = [f"AUFNR IN ({in_values})"]
+                try:
+                    afko_rows = self._rfc_read_table('AFKO', afko_fields, afko_options)
+                    for row in afko_rows:
+                        afko_map[row['AUFNR']] = row
+                except Exception as e:
+                    logger.warning(f'[RFC] AFKO IN 条件失败，回退逐条查询: {e}')
+                    for aufnr in batch:
+                        try:
+                            afko_options = [f"AUFNR = '{aufnr}'"]
+                            afko_rows = self._rfc_read_table('AFKO', afko_fields, afko_options)
+                            for row in afko_rows:
+                                afko_map[row['AUFNR']] = row
+                        except:
+                            pass
+            logger.info(f'[RFC] AFKO 查询完成: {len(afko_map)} 个工单')
 
-        # 5. 收集 AUFPL（去重），查询 AFVC 获取工序描述 - 逐个查询
+        # 5. 收集 AUFPL（去重），使用 IN 条件批量查询 AFVC，每批最多 3 个
         aufpl_set = set()
         for row in afko_map.values():
             if row.get('AUFPL'):
                 aufpl_set.add(row['AUFPL'])
 
-        afvc_map = {}  # (AUFPL, VORNR) → LTXA1
+        afvc_map = {}  # (AUFPL, VORNR) → {LTXA1, ARBPL}
         if aufpl_set:
             aufpl_list = list(aufpl_set)
-            afvc_fields = ['AUFPL', 'VORNR', 'LTXA1']
+            afvc_fields = ['AUFPL', 'VORNR', 'LTXA1', 'ARBPL']
 
-            for aufpl in aufpl_list:
-                afvc_options = [f"AUFPL = '{aufpl}'"]
-                afvc_rows = self._rfc_read_table('AFVC', afvc_fields, afvc_options)
-                for row in afvc_rows:
-                    key = (row['AUFPL'], row['VORNR'])
-                    afvc_map[key] = row.get('LTXA1', '')
+            batch_size = 3
+            for i in range(0, len(aufpl_list), batch_size):
+                batch = aufpl_list[i:i+batch_size]
+                in_values = ", ".join([f"'{a}'" for a in batch])
+                afvc_options = [f"AUFPL IN ({in_values})"]
+                try:
+                    afvc_rows = self._rfc_read_table('AFVC', afvc_fields, afvc_options)
+                    for row in afvc_rows:
+                        key = (row['AUFPL'], row['VORNR'])
+                        afvc_map[key] = {
+                            'LTXA1': row.get('LTXA1', ''),
+                            'ARBPL': row.get('ARBPL', ''),
+                        }
+                except Exception as e:
+                    logger.warning(f'[RFC] AFVC IN 条件失败，回退逐条查询: {e}')
+                    for aufpl in batch:
+                        try:
+                            afvc_options = [f"AUFPL = '{aufpl}'"]
+                            afvc_rows = self._rfc_read_table('AFVC', afvc_fields, afvc_options)
+                            for row in afvc_rows:
+                                key = (row['AUFPL'], row['VORNR'])
+                                afvc_map[key] = {
+                                    'LTXA1': row.get('LTXA1', ''),
+                                    'ARBPL': row.get('ARBPL', ''),
+                                }
+                        except:
+                            pass
+            logger.info(f'[RFC] AFVC 查询完成: {len(afvc_map)} 条工序')
 
-        # 6. 收集 PLNBEZ（物料编码），查询 MAKT 获取物料名称 - 逐个查询
+        # 6. 收集 PLNBEZ（物料编码），使用 IN 条件批量查询 MAKT，每批 50 个
         matnr_set = set(row.get('PLNBEZ', '') for row in afko_map.values() if row.get('PLNBEZ'))
 
         makt_map = {}  # MATNR → MAKTX
@@ -489,11 +544,28 @@ class SAPRFCClient(SAPClientInterface):
             matnr_list = list(matnr_set)
             makt_fields = ['MATNR', 'MAKTX']
 
-            for matnr in matnr_list:
-                makt_options = [f"MATNR = '{matnr}'"]
-                makt_rows = self._rfc_read_table('MAKT', makt_fields, makt_options)
-                for row in makt_rows:
-                    makt_map[row['MATNR']] = row.get('MAKTX', '')
+            # MAKT 表支持更多值，每批 50 个
+            batch_size = 50
+            for i in range(0, len(matnr_list), batch_size):
+                batch = matnr_list[i:i+batch_size]
+                in_values = ", ".join([f"'{m}'" for m in batch])
+                makt_options = [f"MATNR IN ({in_values})"]
+                try:
+                    makt_rows = self._rfc_read_table('MAKT', makt_fields, makt_options)
+                    for row in makt_rows:
+                        makt_map[row['MATNR']] = row.get('MAKTX', '')
+                    logger.info(f'[RFC] MAKT 批量查询: {len(batch)} 个物料, 获取 {len(makt_rows)} 条')
+                except Exception as e:
+                    logger.warning(f'[RFC] MAKT IN 条件失败，回退逐条查询: {e}')
+                    for matnr in batch:
+                        try:
+                            makt_options = [f"MATNR = '{matnr}'"]
+                            makt_rows = self._rfc_read_table('MAKT', makt_fields, makt_options)
+                            for row in makt_rows:
+                                makt_map[row['MATNR']] = row.get('MAKTX', '')
+                        except:
+                            pass
+            logger.info(f'[RFC] MAKT 查询完成: {len(makt_map)} 个物料')
 
         # 7. 组装最终数据（本地字段结构）
         result = []
@@ -503,7 +575,9 @@ class SAPRFCClient(SAPClientInterface):
 
             aufpl = afko.get('AUFPL', '')
             vornr = afru.get('VORNR', '')
-            process_name = afvc_map.get((aufpl, vornr), '')
+            afvc_data = afvc_map.get((aufpl, vornr), {})
+            process_name = afvc_data.get('LTXA1', '')
+            arbpl = afvc_data.get('ARBPL', '')
 
             plnbez = afko.get('PLNBEZ', '')
             product_name = makt_map.get(plnbez, '')
@@ -526,7 +600,7 @@ class SAPRFCClient(SAPClientInterface):
                 'VORNR': vornr,
                 'LTXA1': process_name,
                 'WERKS': afru.get('WERKS', ''),
-                'ARBPL': '',  # 暂不获取
+                'ARBPL': arbpl,
                 'GAMNG': int(float(afko.get('GAMNG', 0) or 0)),
                 'LMNGA': int(float(afru.get('LMNGA', 0) or 0)),
                 'XMNGA': int(float(afru.get('XMNGA', 0) or 0)),

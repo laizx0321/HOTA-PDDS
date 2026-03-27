@@ -26,6 +26,7 @@ export const reportWorkApi = {
   getStatistics: (params) => request.get('/report-work/statistics/', { params }),
   getStatisticsByLine: (params) => request.get('/report-work/statistics/by-line/', { params }),
   getStatisticsByProduct: (params) => request.get('/report-work/statistics/by-product/', { params }),
+  getAnalysis: (params) => request.get('/report-work/analysis/', { params }),
   export: (params) => request.get('/report-work/export/', { params, responseType: 'blob' }),
 }
 

@@ -14,6 +14,7 @@ from rest_framework.generics import ListAPIView
 
 from utils.pagination import StandardResultsSetPagination
 from utils.sap_client import get_sap_client
+from utils.sync_utils import calc_report_work_sync_range
 
 from .models import SyncLog
 from .serializers import (
@@ -36,7 +37,7 @@ def wrap_response(data, code=200, message='success'):
     return Response({'code': code, 'message': message, 'data': data})
 
 
-def _do_sync(task_name, fetch_method, date_from=None, date_to=None, save_func=None):
+def _do_sync(task_name, fetch_method, date_from=None, date_to=None, save_func=None, **kwargs):
     """
     执行同步的通用逻辑
 
@@ -46,6 +47,7 @@ def _do_sync(task_name, fetch_method, date_from=None, date_to=None, save_func=No
         date_from: 起始日期
         date_to: 结束日期
         save_func: 数据保存函数，接收 (sap_data_list) 返回 (success_count, fail_count)
+        **kwargs: 其他参数，传递给 fetcher
 
     Returns:
         (SyncLog, duration_seconds)
@@ -69,7 +71,7 @@ def _do_sync(task_name, fetch_method, date_from=None, date_to=None, save_func=No
         if task_name == 'sync_inventory':
             sap_data = fetcher()
         else:
-            sap_data = fetcher(date_from=date_from, date_to=date_to)
+            sap_data = fetcher(date_from=date_from, date_to=date_to, **kwargs)
 
         client.disconnect()
 
@@ -212,12 +214,24 @@ def _save_inventory(sap_data):
 
 @api_view(['POST'])
 def sync_report_work(request):
-    """手动触发报工数据同步"""
+    """
+    手动触发报工数据同步
+
+    支持两种模式：
+    1. 不传参数 → 增量同步（自动计算日期范围，只获取新数据）
+    2. 传 date_from/date_to → 按指定范围同步
+    """
     serializer = SyncTriggerSerializer(data=request.data)
     serializer.is_valid(raise_exception=True)
 
     date_from = serializer.validated_data.get('date_from')
     date_to = serializer.validated_data.get('date_to')
+    latest_erzet = None
+
+    # 未指定日期范围时，使用增量同步逻辑
+    if not date_from and not date_to:
+        date_from, date_to, latest_erzet = calc_report_work_sync_range()
+        logger.info(f'增量同步: {date_from} ~ {date_to}, 最新时间: {latest_erzet}')
 
     sync_log, duration = _do_sync(
         task_name='sync_report_work',
@@ -225,6 +239,7 @@ def sync_report_work(request):
         date_from=date_from,
         date_to=date_to,
         save_func=_save_report_work,
+        latest_erzet=latest_erzet,
     )
 
     return wrap_response(SyncLogSerializer(sync_log).data, message='同步完成')

@@ -2,15 +2,16 @@ import React, { useState, useEffect } from 'react'
 import { Table, Card, Form, Input, DatePicker, Select, Button, Space, message } from 'antd'
 import { SearchOutlined, ReloadOutlined, DownloadOutlined } from '@ant-design/icons'
 import { reportWorkApi, basicsApi } from '../../services/api'
+import usePagination from '../../utils/usePagination'
 
 const { RangePicker } = DatePicker
 
 function ReportWorkList() {
   const [loading, setLoading] = useState(false)
   const [data, setData] = useState([])
-  const [pagination, setPagination] = useState({ current: 1, pageSize: 20, total: 0 })
   const [workshops, setWorkshops] = useState([])
   const [form] = Form.useForm()
+  const { pagination, handleTableChange, updatePagination, getPaginationParams } = usePagination({ defaultPageSize: 20 })
 
   // 加载车间选项
   const fetchWorkshops = async () => {
@@ -31,11 +32,7 @@ function ReportWorkList() {
       const res = await reportWorkApi.getList(params)
       if (res?.data) {
         setData(res.data.results || [])
-        setPagination((prev) => ({
-          ...prev,
-          current: res.data.current_page || 1,
-          total: res.data.count || 0,
-        }))
+        updatePagination({ current: res.data.current_page || 1, total: res.data.count || 0 })
       }
     } catch (error) {
       message.error('获取报工数据失败')
@@ -69,9 +66,10 @@ function ReportWorkList() {
   }
 
   // 分页变化
-  const handleTableChange = (pag) => {
+  const onTableChange = (pag, filters, sorter) => {
     const values = form.getFieldsValue()
-    const params = { page: pag.current, page_size: pag.pageSize }
+    const { page, page_size } = handleTableChange(pag)
+    const params = { page, page_size }
     if (values.date_range) {
       params.start_date = values.date_range[0]?.format('YYYY-MM-DD')
       params.end_date = values.date_range[1]?.format('YYYY-MM-DD')
@@ -79,7 +77,6 @@ function ReportWorkList() {
     if (values.workshop) params.workshop = values.workshop
     if (values.line_code) params.line_code = values.line_code
     if (values.order_no) params.order_no = values.order_no
-    setPagination((prev) => ({ ...prev, current: pag.current }))
     fetchData(params)
   }
 
@@ -191,7 +188,7 @@ function ReportWorkList() {
           showSizeChanger: true,
           showTotal: (total) => `共 ${total} 条`,
         }}
-        onChange={handleTableChange}
+        onChange={onTableChange}
         scroll={{ x: 1200 }}
       />
     </Card>

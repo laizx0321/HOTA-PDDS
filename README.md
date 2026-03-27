@@ -1,97 +1,94 @@
-# 和泰生产数据显示系统（HOTA-PDDS）
+# HOTA-PDDS - 和泰生产数据显示系统
 
-将 SAP 系统中的生产数据进行可视化展示，帮助生产主管、公司高层实时掌握生产状况，辅助决策分析。
+## 项目简介
+
+和泰生产数据显示系统（Hetai Production Data Display System，简称 HOTA-PDDS）是一个面向制造业的生产数据管理系统，主要功能包括：
+
+- 从 SAP 系统同步生产数据（报工、设备、库存）
+- 报工数据的查看、筛选、导出
+- 数据分析（产量趋势、效率分析、异常分析、对比分析、报工数据分析）
+- 用户权限管理（基于角色的菜单权限控制）
+- 数据同步管理（手动触发/自动定时同步）
 
 ## 技术栈
 
-| 层级 | 技术 |
-|------|------|
-| 前端 | React 18 + Ant Design 5 + ECharts 5 + Zustand + Vite |
-| 后端 | Python 3.12 + Django 5.2 + DRF 3.14 + Celery 5.3 |
-| 实时 | Django Channels 4.x + WebSocket |
-| 数据库 | MySQL 8.0 + Redis 7 |
-| SAP对接 | PyRFC 3.3.1（SAP NW RFC SDK） |
-| 部署 | Nginx + Gunicorn + Supervisor |
+| 层级 | 技术 | 版本 |
+|------|------|------|
+| 前端 | React | 18.2 |
+| 前端 UI | Ant Design | 5.12 |
+| 前端图表 | ECharts | 5.4 |
+| 前端状态 | Zustand | 4.4 |
+| 前端构建 | Vite | 5.0 |
+| 后端 | Django | 5.2 |
+| 后端 API | Django REST Framework | 3.14 |
+| 后端认证 | Simple JWT | 5.3 |
+| 异步任务 | Celery | 5.3 |
+| 定时任务 | Celery Beat | 5.3 |
+| WebSocket | Django Channels | 4.0 |
+| 数据库 | MySQL | 8.0+ |
+| 缓存 | Redis | 7.0+ |
+| SAP 对接 | pyrfc | 3.3.1 |
 
 ## 目录结构
 
 ```
-.
-├── backend/                              # 后端项目
-│   ├── manage.py                         # Django管理入口
-│   ├── requirements.txt                  # Python依赖
-│   ├── .env.example                      # 环境变量模板
-│   ├── config/                           # 项目配置
-│   │   ├── __init__.py                   # PyMySQL + Celery初始化
-│   │   ├── celery.py                     # Celery配置
-│   │   ├── asgi.py                       # ASGI配置(WebSocket)
-│   │   ├── wsgi.py                       # WSGI配置
-│   │   ├── urls.py                       # 主路由
-│   │   └── settings/
-│   │       ├── base.py                   # 基础配置
-│   │       ├── dev.py                    # 开发环境
-│   │       └── prod.py                   # 生产环境
-│   ├── apps/                             # 业务模块
-│   │   ├── users/                        # 用户认证与权限
-│   │   ├── basics/                       # 基础数据(车间/产线/班组/设备/物料/仓库)
-│   │   ├── report_work/                  # 报工管理 (已完成)
-│   │   ├── equipment/                    # 设备管理
-│   │   ├── inventory/                    # 库存管理
-│   │   ├── analysis/                     # 数据分析
-│   │   ├── sync/                         # 数据同步管理 (已完成)
-│   │   └── system/                       # 系统管理(含健康检查)
-│   ├── tasks/                            # Celery任务
-│   │   ├── sync_sap.py                   # SAP数据同步 (已对接SAP客户端)
-│   │   └── data_clean.py                 # 数据清洗
-│   └── utils/                            # 工具函数
-│       ├── pagination.py                 # 分页器
-│       ├── filters.py                    # 过滤器
-│       ├── export.py                     # 导出工具
-│       ├── cache.py                      # 缓存工具
-│       └── sap_client.py                 # SAP客户端 (Mock + RFC)
+HOTA-PDDS/
+├── backend/                    # 后端项目
+│   ├── config/                 # Django 配置
+│   │   ├── settings/           # 多环境配置
+│   │   │   ├── base.py         # 基础配置
+│   │   │   ├── dev.py          # 开发环境
+│   │   │   └── prod.py         # 生产环境
+│   │   ├── urls.py             # 主路由
+│   │   ├── celery.py           # Celery 配置
+│   │   ├── wsgi.py             # WSGI 入口
+│   │   └── asgi.py             # ASGI 入口
+│   ├── apps/                   # 业务应用
+│   │   ├── users/              # 用户权限模块
+│   │   ├── basics/             # 基础数据模块
+│   │   ├── report_work/        # 报工模块
+│   │   ├── equipment/          # 设备模块
+│   │   ├── inventory/          # 库存模块
+│   │   ├── analysis/           # 数据分析模块
+│   │   ├── sync/               # 同步管理模块
+│   │   └── system/             # 系统管理模块（含management命令）
+│   ├── tasks/                  # Celery 任务
+│   ├── utils/                  # 工具函数
+│   │   ├── sap_client.py       # SAP 客户端
+│   │   ├── sync_utils.py       # 同步工具函数
+│   │   ├── filters.py          # 过滤器
+│   │   └── pagination.py       # 分页器
+│   ├── manage.py               # Django 管理脚本
+│   ├── requirements.txt        # Python 依赖
+│   └── .env                    # 环境变量
 │
-├── frontend/                             # 前端项目
-│   ├── package.json
-│   ├── vite.config.js
-│   ├── index.html
-│   └── src/
-│       ├── main.jsx                      # 入口文件
-│       ├── App.jsx                       # 路由配置
-│       ├── index.css                     # 全局样式
-│       ├── components/
-│       │   └── Layout/
-│       │       └── BasicLayout.jsx       # 主布局(侧边栏+顶栏)
-│       ├── pages/
-│       │   ├── Login.jsx                 # 登录页
-│       │   ├── Dashboard/                # 生产总览
-│       │   ├── ReportWork/               # 报工管理 (已对接API)
-│       │   ├── Equipment/                # 设备管理
-│       │   ├── Inventory/                # 库存管理
-│       │   ├── Analysis/                 # 数据分析
-│       │   ├── Export.jsx                # 数据导出
-│       │   └── System/                   # 系统管理
-│       │       ├── UserManagement.jsx
-│       │       ├── RoleManagement.jsx
-│       │       ├── SystemConfig.jsx
-│       │       ├── TaskManagement.jsx
-│       │       ├── OperationLogs.jsx
-│       │       └── SyncManager.jsx       # 同步管理 (已对接API)
-│       ├── services/
-│       │   ├── request.js                # Axios封装(JWT自动刷新)
-│       │   └── api.js                    # API接口定义
-│       └── store/
-│           └── userStore.js              # 用户状态(Zustand)
+├── frontend/                   # 前端项目
+│   ├── src/
+│   │   ├── components/         # 公共组件
+│   │   │   └── Layout/         # 布局组件
+│   │   ├── pages/              # 页面组件
+│   │   │   ├── ReportWork/     # 报工页面
+│   │   │   ├── Equipment/      # 设备页面
+│   │   │   ├── Inventory/      # 库存页面
+│   │   │   ├── Analysis/       # 分析页面
+│   │   │   ├── Export/         # 导出页面
+│   │   │   └── System/         # 系统管理页面
+│   │   ├── services/           # API 服务
+│   │   ├── utils/              # 工具函数（含usePagination Hook）
+│   │   ├── App.jsx             # 应用入口
+│   │   └── main.jsx            # 主入口
+│   ├── package.json            # 前端依赖
+│   └── vite.config.js          # Vite 配置
 │
-├── 系统规划方案/                          # 设计文档
-├── sap接口文档.md                        # SAP RFC接口对接文档
-├── AGENTS.md                             # AI/协作者指南
-├── DEV_LOG.md                            # 开发日志
-└── README.md                             # 本文件
+├── sap接口文档.md               # SAP RFC 接口文档
+├── README.md                   # 本文档
+├── AGENTS.md                   # AI/协作者指南
+└── DEV_LOG.md                  # 开发日志
 ```
 
 ## 环境变量
 
-复制 `backend/.env.example` 为 `backend/.env`，按需修改：
+在 `backend/` 目录下创建 `.env` 文件：
 
 ```env
 # Django设置
@@ -107,55 +104,56 @@ DB_PASSWORD=your-password
 DB_HOST=localhost
 DB_PORT=3306
 
-# Redis配置
-REDIS_URL=redis://:your-password@localhost:6379/0
-CELERY_BROKER_URL=redis://:your-password@localhost:6379/1
-CELERY_RESULT_BACKEND=redis://:your-password@localhost:6379/2
+# Redis配置（无密码时直接使用 localhost）
+REDIS_URL=redis://localhost:6379/0
+CELERY_BROKER_URL=redis://localhost:6379/1
+CELERY_RESULT_BACKEND=redis://localhost:6379/2
 
-# SAP配置 (mock | rfc)
-SAP_CLIENT_TYPE=mock
-SAP_HOST=sap-server-ip
+# SAP配置
+SAP_CLIENT_TYPE=rfc          # mock 或 rfc
+SAP_HOST=192.168.xxx.xxx
 SAP_CLIENT=100
-SAP_USER=sap_user
-SAP_PASSWORD=sap_password
+SAP_USER=your-sap-user
+SAP_PASSWORD=your-sap-password
 ```
 
 ## 快速开始
 
-### 环境要求
-
-- Python 3.12
-- Node.js 18+
-- MySQL 8.0
-- Redis 7
-- SAP NW RFC SDK（如需对接真实 SAP，否则使用 mock 模式即可）
-
-### 后端启动
+### 1. 后端
 
 ```bash
-# 进入后端目录
 cd backend
+
+# 创建虚拟环境
+python -m venv venv
+venv\Scripts\activate  # Windows
+source venv/bin/activate  # Linux/Mac
 
 # 安装依赖
 pip install -r requirements.txt
 
-# 创建MySQL数据库
-mysql -u root -p -e "CREATE DATABASE hetait_production CHARACTER SET utf8mb4 COLLATE utf8mb4_unicode_ci;"
+# 配置环境变量
+# 编辑 .env 文件
 
-# 执行数据库迁移
+# 数据库迁移
+python manage.py makemigrations
 python manage.py migrate
 
-# 初始化数据(角色、管理员、系统配置)
-python manage.py init_data
+# 创建初始数据（角色、管理员账号）
+python manage.py shell < management/commands/init_data.py
 
-# 启动开发服务器
-python manage.py runserver 8000
+# 一键启动（推荐，包含 Django + Celery Worker + Celery Beat）
+python manage.py start_all
+
+# 或分别启动
+python manage.py runserver
+celery -A config worker -l info -P solo    # Windows需要 -P solo
+celery -A config beat -l info
 ```
 
-### 前端启动
+### 2. 前端
 
 ```bash
-# 进入前端目录
 cd frontend
 
 # 安装依赖
@@ -165,54 +163,52 @@ npm install
 npm run dev
 ```
 
-访问 http://localhost:3000
+### 3. 访问系统
 
-### 默认账号
+- 前端：http://localhost:3000
+- 后端 API：http://localhost:8000/api/v1/
+- 管理后台：http://localhost:8000/admin/
 
-- 用户名：`admin`
-- 密码：`admin123`
-
-### SAP 模式切换
-
-开发阶段使用 Mock 客户端（默认），无需 SAP 环境。如需对接真实 SAP：
-
-1. 安装 SAP NW RFC SDK（`D:\111\win-nwrfc750P_6-70002755\nwrfcsdk`）
-2. 设置环境变量 `SAPNWRFC_HOME` 指向 SDK 根目录
-3. 从 GitHub Releases 安装 pyrfc wheel（`pyrfc-3.3.1-cp312-cp312-win_amd64.whl`）
-4. 设置环境变量 `SAP_CLIENT_TYPE=rfc`
-5. 填写 SAP 连接参数（HOST/CLIENT/USER/PASSWORD）
-
-## API 接口
-
-健康检查（无需认证）：
-```
-GET /api/v1/health/
-```
-
-已实现的接口前缀：
-
-| 前缀 | 模块 | 状态 |
-|------|------|------|
-| `/api/v1/auth/` | 认证 | 骨架 |
-| `/api/v1/basics/` | 基础数据 | 骨架 |
-| `/api/v1/report-work/` | 报工管理 | **已完成** (CRUD + 统计 + 导出) |
-| `/api/v1/sync/` | 数据同步管理 | **已完成** (触发/状态/日志/配置) |
-| `/api/v1/equipment/` | 设备管理 | 待开发 |
-| `/api/v1/inventory/` | 库存管理 | 待开发 |
-| `/api/v1/analysis/` | 数据分析 | 待开发 |
-| `/api/v1/system/` | 系统管理 | 骨架 |
+默认管理员账号：admin / admin123
 
 ## 部署说明
 
-生产环境部署需要以下服务：
+### 生产环境服务
 
 | 服务 | 用途 |
 |------|------|
-| Nginx | 反向代理、静态资源、SSL终止 |
-| Gunicorn | WSGI服务器，运行业务API |
-| Daphne | ASGI服务器，运行WebSocket |
-| Celery Worker | 异步任务处理 |
-| Celery Beat | 定时任务调度 |
-| Supervisor | 进程管理与守护 |
+| Nginx | 反向代理、静态文件服务、HTTPS |
+| Gunicorn | WSGI 服务器（替代 Django runserver） |
+| Supervisor | 进程管理（Gunicorn、Celery Worker、Celery Beat） |
+| Redis | 缓存、Celery Broker |
+| MySQL | 数据库 |
 
-详细部署步骤参见 `系统规划方案/08_部署方案.md`。
+### 部署步骤简述
+
+1. **Nginx 配置**：配置反向代理到 Gunicorn，前端构建后由 Nginx 提供静态文件
+2. **Gunicorn 启动**：
+   ```bash
+   gunicorn config.wsgi:application --bind 0.0.0.0:8000 --workers 4
+   ```
+3. **Supervisor 配置**：管理 Gunicorn、Celery Worker、Celery Beat 进程，确保自动重启
+4. **前端构建**：
+   ```bash
+   cd frontend
+   npm run build
+   ```
+
+## API 文档
+
+所有 API 接口统一前缀：`/api/v1/`
+
+| 模块 | 路径 | 说明 |
+|------|------|------|
+| 认证 | `/api/v1/auth/` | 登录、刷新Token、用户信息 |
+| 报工 | `/api/v1/report-work/` | 报工数据 CRUD、统计、分析、导出 |
+| 分析 | `/api/v1/analysis/` | 产量、效率、异常、对比分析 |
+| 同步 | `/api/v1/sync/` | 数据同步触发、状态、日志 |
+| 系统 | `/api/v1/system/` | 用户、角色、配置、任务管理 |
+
+## License
+
+内部项目，未经授权不得外传。

@@ -10,6 +10,7 @@ import OutputAnalysis from './pages/Analysis/OutputAnalysis'
 import EfficiencyAnalysis from './pages/Analysis/EfficiencyAnalysis'
 import ExceptionAnalysis from './pages/Analysis/ExceptionAnalysis'
 import CompareAnalysis from './pages/Analysis/CompareAnalysis'
+import ReportWorkAnalysis from './pages/Analysis/ReportWorkAnalysis'
 import ExportPage from './pages/Export'
 import UserManagement from './pages/System/UserManagement'
 import RoleManagement from './pages/System/RoleManagement'
@@ -51,6 +52,7 @@ function App() {
           <Route path="efficiency" element={<EfficiencyAnalysis />} />
           <Route path="exception" element={<ExceptionAnalysis />} />
           <Route path="compare" element={<CompareAnalysis />} />
+          <Route path="report-work" element={<ReportWorkAnalysis />} />
         </Route>
         
         {/* 数据导出 */}

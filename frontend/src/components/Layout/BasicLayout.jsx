@@ -92,6 +92,11 @@ const allMenuItems = [
         label: '对比分析',
         permission: 'analysis:read',
       },
+      {
+        key: '/analysis/report-work',
+        label: '报工数据分析',
+        permission: 'analysis:read',
+      },
     ],
   },
   {
@@ -268,7 +273,19 @@ function BasicLayout() {
 
   return (
     <Layout style={{ minHeight: '100vh' }}>
-      <Sider trigger={null} collapsible collapsed={collapsed}>
+      <Sider
+        trigger={null}
+        collapsible
+        collapsed={collapsed}
+        style={{
+          overflow: 'auto',
+          height: '100vh',
+          position: 'fixed',
+          left: 0,
+          top: 0,
+          bottom: 0,
+        }}
+      >
         <div style={{ height: 32, margin: 16, background: 'rgba(255, 255, 255, 0.2)', borderRadius: 4, display: 'flex', alignItems: 'center', justifyContent: 'center', color: '#fff', fontWeight: 'bold' }}>
           {collapsed ? 'H' : '和泰生产系统'}
         </div>
@@ -280,7 +297,7 @@ function BasicLayout() {
           onClick={handleMenuClick}
         />
       </Sider>
-      <Layout>
+      <Layout style={{ marginLeft: collapsed ? 80 : 200, transition: 'margin-left 0.2s' }}>
         <Header style={{ padding: '0 16px', background: '#fff', display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
           <Space>
             {React.createElement(collapsed ? MenuUnfoldOutlined : MenuFoldOutlined, {
@@ -294,7 +311,7 @@ function BasicLayout() {
             <Space style={{ cursor: 'pointer' }}>
               <Avatar icon={<UserOutlined />} />
               <span>{userInfo?.real_name || userInfo?.username || '用户'}</span>
-              {userInfo?.role_name && <span style={{ color: '#999' }}>（{userInfo.role_name}）</span>}
+              {userInfo?.role_name && <span style={{ color: '#999' }}>({userInfo.role_name})</span>}
             </Space>
           </Dropdown>
         </Header>

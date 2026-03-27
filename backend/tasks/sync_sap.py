@@ -10,10 +10,12 @@ import logging
 from celery import shared_task
 from django.utils import timezone
 
+from utils.sync_utils import calc_report_work_sync_range
+
 logger = logging.getLogger(__name__)
 
 
-def _do_sync_task(task_name, fetch_method, save_func, date_from=None, date_to=None):
+def _do_sync_task(task_name, fetch_method, save_func, date_from=None, date_to=None, **kwargs):
     """
     通用同步任务逻辑
 
@@ -22,6 +24,7 @@ def _do_sync_task(task_name, fetch_method, save_func, date_from=None, date_to=No
         fetch_method: SAP客户端方法名
         save_func: 数据保存函数
         date_from/date_to: 数据日期范围 (可选)
+        **kwargs: 其他参数，传递给 fetcher
     """
     from utils.sap_client import get_sap_client
     from apps.sync.models import SyncLog
@@ -46,7 +49,7 @@ def _do_sync_task(task_name, fetch_method, save_func, date_from=None, date_to=No
         if task_name == 'sync_inventory':
             sap_data = fetcher()
         else:
-            sap_data = fetcher(date_from=date_from, date_to=date_to)
+            sap_data = fetcher(date_from=date_from, date_to=date_to, **kwargs)
 
         client.disconnect()
 
@@ -189,12 +192,24 @@ def _save_inventory(sap_data):
 
 @shared_task(bind=True, max_retries=3)
 def sync_report_work(self):
-    """同步报工数据 - 每分钟执行"""
+    """
+    同步报工数据 - 每3分钟执行（增量同步）
+
+    自动计算日期范围：
+    - 有历史数据 → 从最新日期开始，只获取比最新时间更新的数据
+    - 无历史数据 → 从 2026-03-20 开始
+    """
     try:
+        date_from, date_to, latest_erzet = calc_report_work_sync_range()
+        logger.info(f'增量同步: {date_from} ~ {date_to}, 最新时间: {latest_erzet}')
+
         return _do_sync_task(
             task_name='sync_report_work',
             fetch_method='fetch_report_work',
             save_func=_save_report_work,
+            date_from=date_from,
+            date_to=date_to,
+            latest_erzet=latest_erzet,
         )
     except Exception as e:
         logger.error(f'报工数据同步任务异常: {e}')

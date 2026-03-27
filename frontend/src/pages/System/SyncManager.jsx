@@ -8,6 +8,7 @@ import {
   CloseCircleOutlined, ClockCircleOutlined, ReloadOutlined
 } from '@ant-design/icons'
 import { syncApi } from '../../services/api'
+import usePagination from '../../utils/usePagination'
 
 const { Title } = Typography
 const { RangePicker } = DatePicker
@@ -27,11 +28,11 @@ const STATUS_MAP = {
 function SyncManager() {
   const [statusData, setStatusData] = useState([])
   const [logs, setLogs] = useState([])
-  const [logsPagination, setLogsPagination] = useState({ current: 1, pageSize: 10, total: 0 })
   const [loadingStatus, setLoadingStatus] = useState(false)
   const [loadingLogs, setLoadingLogs] = useState(false)
   const [syncing, setSyncing] = useState({})
   const [logForm] = Form.useForm()
+  const { pagination: logsPagination, handleTableChange: handleLogsTableChange, updatePagination: updateLogsPagination } = usePagination({ defaultPageSize: 10 })
 
   // 加载同步状态
   const fetchStatus = async () => {
@@ -55,11 +56,7 @@ function SyncManager() {
       const res = await syncApi.getLogs(params)
       if (res?.data) {
         setLogs(res.data.results || [])
-        setLogsPagination((prev) => ({
-          ...prev,
-          current: res.data.current_page || 1,
-          total: res.data.count || 0,
-        }))
+        updateLogsPagination({ current: res.data.current_page || 1, total: res.data.count || 0 })
       }
     } catch (error) {
       message.error('获取同步日志失败')
@@ -111,16 +108,16 @@ function SyncManager() {
   }
 
   // 日志表格分页
-  const handleLogTableChange = (pag) => {
+  const onLogTableChange = (pag) => {
     const values = logForm.getFieldsValue()
-    const params = { page: pag.current, page_size: pag.pageSize }
+    const { page, page_size } = handleLogsTableChange(pag)
+    const params = { page, page_size }
     if (values.task_name) params.task_name = values.task_name
     if (values.status) params.status = values.status
     if (values.date_range) {
       params.start_date = values.date_range[0]?.format('YYYY-MM-DD')
       params.end_date = values.date_range[1]?.format('YYYY-MM-DD')
     }
-    setLogsPagination((prev) => ({ ...prev, current: pag.current }))
     fetchLogs(params)
   }
 
@@ -260,7 +257,7 @@ function SyncManager() {
             showSizeChanger: true,
             showTotal: (total) => `共 ${total} 条`,
           }}
-          onChange={handleLogTableChange}
+          onChange={onLogTableChange}
         />
       </Card>
     </div>

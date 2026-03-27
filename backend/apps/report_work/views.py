@@ -8,6 +8,7 @@ from rest_framework import viewsets, status
 from rest_framework.decorators import action
 from rest_framework.response import Response
 from rest_framework.filters import OrderingFilter
+from django_filters.rest_framework import DjangoFilterBackend
 
 from utils.pagination import StandardResultsSetPagination
 from utils.filters import ReportWorkFilter
@@ -33,8 +34,8 @@ class ReportWorkViewSet(viewsets.ModelViewSet):
     """报工数据视图集"""
     queryset = ReportWork.objects.all().order_by('-report_date', '-created_at')
     pagination_class = StandardResultsSetPagination
-    filter_class = ReportWorkFilter
-    filter_backends = [OrderingFilter]
+    filterset_class = ReportWorkFilter
+    filter_backends = [DjangoFilterBackend, OrderingFilter]
     ordering_fields = ['report_date', 'workshop', 'line_code', 'actual_qty', 'completion_rate']
 
     def get_serializer_class(self):
@@ -213,3 +214,105 @@ class ReportWorkViewSet(viewsets.ModelViewSet):
             rows.append(row)
 
         return export_to_excel(rows, headers, filename='报工数据.xlsx')
+
+    @action(detail=False, methods=['get'], url_path='analysis')
+    def analysis(self, request):
+        """报工数据分析 - 为前端图表提供数据"""
+        queryset = self._get_filtered_queryset(request)
+
+        # 1. 概览统计
+        summary = queryset.aggregate(
+            total_records=Count('id'),
+            total_plan_qty=Coalesce(Sum('plan_qty'), 0),
+            total_actual_qty=Coalesce(Sum('actual_qty'), 0),
+            total_defect_qty=Coalesce(Sum('defect_qty'), 0),
+        )
+        # 计算完成率和不良率
+        if summary['total_plan_qty'] > 0:
+            summary['completion_rate'] = round(summary['total_actual_qty'] / summary['total_plan_qty'] * 100, 2)
+        else:
+            summary['completion_rate'] = 0
+        if summary['total_actual_qty'] > 0:
+            summary['defect_rate'] = round(summary['total_defect_qty'] / summary['total_actual_qty'] * 100, 2)
+        else:
+            summary['defect_rate'] = 0
+
+        # 2. 按日期趋势分析
+        trend_data = queryset.values('report_date').annotate(
+            plan_qty=Coalesce(Sum('plan_qty'), 0),
+            actual_qty=Coalesce(Sum('actual_qty'), 0),
+            defect_qty=Coalesce(Sum('defect_qty'), 0),
+        ).order_by('report_date')
+
+        trend = []
+        for item in trend_data:
+            plan = item['plan_qty'] or 0
+            actual = item['actual_qty'] or 0
+            defect = item['defect_qty'] or 0
+            completion_rate = round(actual / plan * 100, 2) if plan > 0 else 0
+            defect_rate = round(defect / actual * 100, 2) if actual > 0 else 0
+            trend.append({
+                'date': item['report_date'].strftime('%Y-%m-%d') if item['report_date'] else '',
+                'plan_qty': plan,
+                'actual_qty': actual,
+                'defect_qty': defect,
+                'completion_rate': completion_rate,
+                'defect_rate': defect_rate,
+            })
+
+        # 3. 按车间分析
+        by_workshop_data = queryset.values('workshop').annotate(
+            plan_qty=Coalesce(Sum('plan_qty'), 0),
+            actual_qty=Coalesce(Sum('actual_qty'), 0),
+            defect_qty=Coalesce(Sum('defect_qty'), 0),
+        ).order_by('workshop')
+
+        by_workshop = []
+        for item in by_workshop_data:
+            plan = item['plan_qty'] or 0
+            actual = item['actual_qty'] or 0
+            defect = item['defect_qty'] or 0
+            completion_rate = round(actual / plan * 100, 2) if plan > 0 else 0
+            defect_rate = round(defect / actual * 100, 2) if actual > 0 else 0
+            by_workshop.append({
+                'workshop': item['workshop'] or '未知',
+                'plan_qty': plan,
+                'actual_qty': actual,
+                'defect_qty': defect,
+                'completion_rate': completion_rate,
+                'defect_rate': defect_rate,
+            })
+
+        # 4. 按产品分析
+        by_product_data = queryset.values('product_name').annotate(
+            actual_qty=Coalesce(Sum('actual_qty'), 0),
+        ).order_by('-actual_qty')[:10]
+
+        by_product = [
+            {'product_name': item['product_name'] or '未知', 'actual_qty': item['actual_qty'] or 0}
+            for item in by_product_data
+        ]
+
+        # 5. 按产线分析
+        by_line_data = queryset.values('line_code').annotate(
+            plan_qty=Coalesce(Sum('plan_qty'), 0),
+            actual_qty=Coalesce(Sum('actual_qty'), 0),
+        ).order_by('line_code')
+
+        by_line = []
+        for item in by_line_data:
+            plan = item['plan_qty'] or 0
+            actual = item['actual_qty'] or 0
+            completion_rate = round(actual / plan * 100, 2) if plan > 0 else 0
+            by_line.append({
+                'line_code': item['line_code'] or '未知',
+                'completion_rate': completion_rate,
+            })
+
+        return wrap_response({
+            'summary': summary,
+            'trend': trend,
+            'by_workshop': by_workshop,
+            'by_product': by_product,
+            'by_line': by_line,
+        })

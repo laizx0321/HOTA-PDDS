@@ -15,7 +15,7 @@ class ReportWork(models.Model):
     process_code = models.CharField('工序编码', max_length=50)
     process_name = models.CharField('工序名称', max_length=100)
     workshop = models.CharField('车间', max_length=50)
-    line_code = models.CharField('产线编码', max_length=50)
+    line_code = models.CharField('产线编码', max_length=50, blank=True, null=True)
     plan_qty = models.IntegerField('计划数量', default=0)
     actual_qty = models.IntegerField('实际数量', default=0)
     defect_qty = models.IntegerField('不良数量', default=0)

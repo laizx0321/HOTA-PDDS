@@ -117,9 +117,9 @@ DEFAULT_AUTO_FIELD = 'django.db.models.BigAutoField'
 AUTH_USER_MODEL = 'users.User'
 
 # Redis配置
-REDIS_URL = os.environ.get('REDIS_URL', 'redis://:123456@localhost:6379/0')
-CELERY_BROKER_URL = os.environ.get('CELERY_BROKER_URL', 'redis://:123456@localhost:6379/1')
-CELERY_RESULT_BACKEND = os.environ.get('CELERY_RESULT_BACKEND', 'redis://:123456@localhost:6379/2')
+REDIS_URL = os.environ.get('REDIS_URL', 'redis://localhost:6379/0')
+CELERY_BROKER_URL = os.environ.get('CELERY_BROKER_URL', 'redis://localhost:6379/1')
+CELERY_RESULT_BACKEND = os.environ.get('CELERY_RESULT_BACKEND', 'redis://localhost:6379/2')
 
 # Celery配置
 CELERY_ACCEPT_CONTENT = ['json']
@@ -129,6 +129,15 @@ CELERY_TIMEZONE = 'Asia/Shanghai'
 CELERY_RESULT_EXPIRES = 3600  # 结果保留1小时
 CELERY_TRACK_STARTED = True
 CELERY_TASK_TRACK_STARTED = True
+
+# Celery Beat 定时任务配置
+from celery.schedules import crontab
+CELERY_BEAT_SCHEDULE = {
+    'sync-report-work-every-3min': {
+        'task': 'tasks.sync_sap.sync_report_work',
+        'schedule': 180,  # 每3分钟执行
+    },
+}
 
 # Django Channels配置
 CHANNEL_LAYERS = {
